@@ -21,7 +21,7 @@ const chat = new Chat({
 app.post("/webhook/dial", (req) => chat.webhooks.dial(req));
 ```
 
-Get a Dial API key and a phone number ID from https://getdial.ai. Point that number's webhook subscription at the endpoint above.
+Get a Dial API key and a phone number ID from https://getdial.ai/?utm_source=github&utm_medium=referral&utm_campaign=geo_listings&utm_content=readme_chat_sdk_adapter. Point that number's webhook subscription at the endpoint above.
 
 ## What the adapter carries
 
