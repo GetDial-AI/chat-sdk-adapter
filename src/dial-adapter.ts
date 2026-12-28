@@ -52,6 +52,7 @@ export class DialAdapter implements Adapter<ThreadHandle, DialRaw> {
   private readonly client: DialClient;
   private readonly formatter = new DialFormatConverter();
   private chat: ChatInstance | null = null;
+  private fromNumber: string | null = null;
 
   constructor(options: DialAdapterOptions = {}) {
     this.opts = resolveOptions(options);
@@ -111,9 +112,30 @@ export class DialAdapter implements Adapter<ThreadHandle, DialRaw> {
 
   async openDM(peerNumber: string): Promise<string> {
     return this.encodeThreadId({
-      dialNumber: this.opts.fromNumberId,
+      dialNumber: await this.resolveFromNumber(),
       peerNumber,
     });
+  }
+
+  // Inbound webhooks key threads by phone number, but the adapter is configured
+  // with a number ID, so look the number up once and remember it.
+  private async resolveFromNumber(): Promise<string> {
+    if (this.fromNumber) return this.fromNumber;
+    let numbers: Awaited<ReturnType<DialClient["listNumbers"]>>;
+    try {
+      numbers = await this.client.listNumbers();
+    } catch (err) {
+      throw translateSdkError(err);
+    }
+    const owned = numbers.find((n) => n.id === this.opts.fromNumberId);
+    if (!owned) {
+      throw new ValidationError(
+        NAMESPACE,
+        `fromNumberId ${this.opts.fromNumberId} was not found on this Dial account.`,
+      );
+    }
+    this.fromNumber = owned.number;
+    return owned.number;
   }
 
   async fetchThread(threadId: string): Promise<ThreadInfo> {

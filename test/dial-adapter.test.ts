@@ -1,3 +1,4 @@
+import { AdapterRateLimitError } from "@chat-adapter/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DialAdapter } from "../src/dial-adapter";
 import {
@@ -82,9 +83,52 @@ describe("DialAdapter — threading", () => {
     expect(adapter.channelIdFromThreadId(id)).toBe(`dial:${NUMBERS.dial}`);
   });
 
-  it("openDM anchors on the configured fromNumberId", async () => {
+});
+
+describe("DialAdapter — openDM", () => {
+  const OWNED = [
+    { id: "pn_other", number: "+15550000000" },
+    { id: "pn_test", number: NUMBERS.dial },
+  ];
+
+  function adapterWithNumbers(listNumbers: ReturnType<typeof vi.fn>): DialAdapter {
+    const adapter = new DialAdapter(OPTIONS);
+    (adapter as unknown as { client: { listNumbers: unknown } }).client.listNumbers =
+      listNumbers;
+    return adapter;
+  }
+
+  it("opens the same thread an inbound message from that peer lands in", async () => {
+    const adapter = adapterWithNumbers(vi.fn().mockResolvedValue(OWNED));
     const id = await adapter.openDM(NUMBERS.peer);
-    expect(id).toBe(`dial:pn_test:${NUMBERS.peer}`);
+    expect(id).toBe(`dial:${NUMBERS.dial}:${NUMBERS.peer}`);
+    expect(id).toBe(adapter.parseMessage(rawInbound).threadId);
+  });
+
+  it("looks the number up only once", async () => {
+    const listNumbers = vi.fn().mockResolvedValue(OWNED);
+    const adapter = adapterWithNumbers(listNumbers);
+    await adapter.openDM(NUMBERS.peer);
+    await adapter.openDM("+15557654321");
+    expect(listNumbers).toHaveBeenCalledTimes(1);
+  });
+
+  it("errors when fromNumberId is not on the account", async () => {
+    const adapter = adapterWithNumbers(vi.fn().mockResolvedValue([OWNED[0]]));
+    await expect(adapter.openDM(NUMBERS.peer)).rejects.toThrow(/pn_test was not found/);
+  });
+
+  it("translates a failed lookup and retries on the next call", async () => {
+    const adapter = adapterWithNumbers(
+      vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Dial API error 429: {}"))
+        .mockResolvedValue(OWNED),
+    );
+    await expect(adapter.openDM(NUMBERS.peer)).rejects.toBeInstanceOf(AdapterRateLimitError);
+    await expect(adapter.openDM(NUMBERS.peer)).resolves.toBe(
+      `dial:${NUMBERS.dial}:${NUMBERS.peer}`,
+    );
   });
 });
 
